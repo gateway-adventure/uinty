@@ -1,0 +1,33 @@
+{
+  "abc": [
+    ["copy,com,0-copy", "preview,preview,0-preview,3000", "paste,com,0-paste"],
+    ["q","w","e","r","t","y","u","i","o","p"],
+    ["a","s","d","f","g","h","j","k","l","padding,row,30,30"],
+    ["ABC,keyboard,0-shift on","z","x","c","v","b","n","m","backspace"],
+    ["123,keyboard,0-123","spacebar,com,space,1500","enter,com,0-enter"]
+  ],
+
+  "123": [
+    ["copy,com,0-copy","preview,preview,0-preview,3000","paste,com,0-paste"],
+    ["1","2","3","4","5","6","7","8","9","0"],
+    ["-","/",":",";","(",")","$","&","@","\\","padding,row,30,30"],
+    ["#+=,keyboard,0-#+=",".",",","?","!","'","backspace"],
+    ["abc,keyboard,0-ABC","spacebar,com,space,1500","enter,com,0-enter"]
+  ],
+
+  "#+=": [
+    ["copy,com,0-copy","preview,preview,0-preview,3000","paste,com,0-paste"],
+    ["[","]","{","}","#","%","^","*","+","="],
+    ["_","\\","|","~","<",">","€","£","¥","•","padding,row,30,30"],
+    ["123,keyboard,0-123",".",",","?","!","'","backspace"],
+    ["abc,keyboard,0-ABC","spacebar,com,space,1500","enter,com,0-enter"]
+  ],
+
+  "ABC": [
+    ["copy,com,0-copy","preview,preview,0-preview,3000","paste,com,0-paste"],
+    ["Q","W","E","R","T","Y","U","I","O","P"],
+    ["A","S","D","F","G","H","J","K","L",";","'","padding,row,30,30"],
+    ["abc,keyboard,0-shift off","Z","X","C","V","B","N","M",",",".","/","backspace"],
+    ["123,keyboard,0-123","#+=,keyboard,0-#+=","spacebar,com,space,1500","enter,com,0-enter"]
+  ]
+}

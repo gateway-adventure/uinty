@@ -1,0 +1,42 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1ccf793b7ca1cc645b9cd36d753b8e3c, type: 3}
+  m_Name: gaappDB
+  m_EditorClassIdentifier: 
+  url: https://gatewayadventureapp.hasura.app/v1/graphql
+  queries:
+  - name: GetallUsers
+    type: 0
+    query: "query GetallUsers{\n    Users{\n        Name\n    }\n}"
+    queryString: Users
+    returnType: Users
+    queryOptions:
+    - Users
+    - Users_by_pk
+    fields:
+    - index: 1
+      name: Name
+      type: String
+      parentIndexes: 
+      hasSubField: 0
+      possibleFields:
+      - name: ID
+        type: String
+      - name: Name
+        type: String
+      - name: Status
+        type: String
+      hasChanged: 0
+    isComplete: 1
+  mutations: []
+  subscriptions: []
+  loading: 0

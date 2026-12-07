@@ -1,0 +1,83 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 25209bfa7321dbc4194b8a2ebdd92b45, type: 3}
+  m_Name: StoreScreenshotSettings
+  m_EditorClassIdentifier: Assembly-CSharp-Editor::StoreScreenshotSettings
+  outputFolder: Screenshots
+  useTimestampFolder: 0
+  customFolderName: 2026110000
+  landscape: 0
+  separateFolderPerPlatform: 0
+  openFolderWhenDone: 0
+  settleFrames: 4
+  settleSeconds: 0.35
+  presets:
+  - enabled: 0
+    displayName: iPhone 6.9 inch
+    platform: 0
+    width: 1320
+    height: 2868
+  - enabled: 0
+    displayName: iPhone 6.7 inch
+    platform: 0
+    width: 1290
+    height: 2796
+  - enabled: 0
+    displayName: iPhone 6.5 inch
+    platform: 0
+    width: 1284
+    height: 2778
+  - enabled: 0
+    displayName: App Previews
+    platform: 0
+    width: 1179
+    height: 2556
+  - enabled: 0
+    displayName: ' Header Asset'
+    platform: 0
+    width: 5244
+    height: 2950
+  - enabled: 0
+    displayName: ' Search Results Asset '
+    platform: 0
+    width: 3840
+    height: 2560
+  - enabled: 1
+    displayName: iPad 13 inch
+    platform: 0
+    width: 2064
+    height: 2752
+  - enabled: 0
+    displayName: iPad 12.9 inch
+    platform: 0
+    width: 2048
+    height: 2732
+  - enabled: 0
+    displayName: Android Phone
+    platform: 1
+    width: 500
+    height: 1024
+  - enabled: 0
+    displayName: Android Phone Tall
+    platform: 1
+    width: 1080
+    height: 2400
+  - enabled: 0
+    displayName: Android Tablet 7 inch
+    platform: 1
+    width: 1200
+    height: 1920
+  - enabled: 0
+    displayName: Android Tablet 10 inch
+    platform: 1
+    width: 1600
+    height: 2560

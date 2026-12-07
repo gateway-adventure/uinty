@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Gateway Adventure</title>
+
+<style>
+    * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+    }
+
+    html, body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+    }
+
+    body {
+        background: white;
+    }
+
+    .frame {
+        position: fixed;
+        inset: 0;
+        padding: 12px;
+        background: black;
+    }
+
+    .inside {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        background: white;
+        border-radius: 60px;
+        overflow: hidden;
+        touch-action: none;
+        cursor: default;
+    }
+
+    /* LOGO */
+    .loading-logo {
+        position: absolute;
+        width: 50%;
+        max-width: 500px;
+
+        left: 50%;
+        top: 50%;
+
+        transform: translate(-50%, -50%);
+
+        color: black;
+
+        z-index: 10;
+
+        user-select: none;
+        -webkit-user-drag: none;
+
+        cursor: grab;
+    }
+
+    .loading-logo.game-mode {
+        width: 90px;
+        max-width: none;
+        left: 0;
+        top: 0;
+        cursor: grab;
+    }
+
+    .loading-logo.game-mode:active {
+        cursor: grabbing;
+    }
+
+    /*
+        Material-style spinner, matching the ring used by the
+        "Adventure Direct Pop Up" in the app: the arc sweeps its
+        length between 5% and 75% of the ring while the whole ring
+        spins, non-linearly, over a 2s loop. Rotation lives on the
+        <svg> and the arc length lives on the <circle> so the two
+        animated properties never share the same element.
+    */
+    .spinner-ring {
+        display: block;
+        width: 100%;
+        height: auto;
+
+        pointer-events: none;
+
+        animation: spinner-rotate 2s cubic-bezier(0.5, 0, 0.5, 1) infinite;
+    }
+
+    .spinner-arc {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 4;
+        stroke-linecap: round;
+
+        /* Starts the arc at the top (12 o'clock) instead of SVG's default 3 o'clock. */
+        transform: rotate(-90deg);
+        transform-origin: 22px 22px;
+
+        animation: spinner-dash 2s ease-in-out infinite;
+    }
+
+    @keyframes spinner-rotate {
+        0% {
+            transform: rotate(0deg);
+        }
+        50% {
+            transform: rotate(-180deg);
+        }
+        100% {
+            transform: rotate(-720deg);
+        }
+    }
+
+    @keyframes spinner-dash {
+        0%,
+        100% {
+            stroke-dasharray: 6 113;
+        }
+        50% {
+            stroke-dasharray: 85 113;
+        }
+    }
+
+    .loading-logo.game-mode .spinner-ring {
+        /* The spinner freezes into a plain ring while playing. */
+        animation: none;
+        transform: rotate(0deg);
+    }
+
+    .loading-logo.game-mode .spinner-arc {
+        animation: none;
+        stroke-dasharray: none;
+    }
+
+    /* ENEMIES */
+    .enemy {
+        position: absolute;
+
+        left: 0;
+        top: 0;
+
+        width: 65px;
+        height: 65px;
+
+        border-radius: 50%;
+
+        background: black;
+
+        z-index: 5;
+
+        pointer-events: none;
+    }
+
+    /* SCORE */
+    .score {
+        position: absolute;
+
+        top: 0;
+        left: 50%;
+
+        transform: translateX(-50%);
+
+        min-width: 180px;
+        padding: 18px 32px;
+
+        background: black;
+        color: white;
+
+        font-family: Arial, sans-serif;
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: 0.03em;
+        text-align: center;
+        white-space: nowrap;
+
+        border-radius: 0 0 32px 32px;
+
+        z-index: 20;
+
+        display: none;
+
+        pointer-events: none;
+    }
+
+    /* DARK MODE */
+    @media (prefers-color-scheme: dark) {
+
+        body {
+            background: black;
+        }
+
+        .frame {
+            background: white;
+        }
+
+        .inside {
+            background: black;
+        }
+
+        .loading-logo {
+            color: white;
+        }
+
+        .enemy {
+            background: white;
+        }
+
+        .score {
+            background: white;
+            color: black;
+        }
+    }
+</style>
+</head>
+
+<body>
+
+<div class="frame">
+
+    <div class="inside" id="gameArea">
+
+        <div class="loading-logo" id="player">
+            <svg class="spinner-ring" viewBox="0 0 44 44">
+                <circle class="spinner-arc" cx="22" cy="22" r="18"></circle>
+            </svg>
+        </div>
+
+        <div class="score" id="score">
+            XP Dots: 0
+        </div>
+
+    </div>
+
+</div>
+
+<script>
+
+const gameArea = document.getElementById("gameArea");
+const playerEl = document.getElementById("player");
+const scoreEl = document.getElementById("score");
+
+/*
+    Tunable game constants. Keep magic numbers
+    out of the logic below.
+*/
+const CONFIG = Object.freeze({
+    enemySize: 65,
+    enemySpawnIntervalMs: 1000,
+    enemyMinSpeed: 1,
+    enemyMaxSpeed: 3,
+    playerGameSize: 90, // Must match .loading-logo.game-mode width in CSS.
+});
+
+/*
+    Single source of truth for all mutable game state.
+    Positions are tracked here as plain numbers so the
+    game loop never has to read layout back from the DOM.
+*/
+const state = {
+    running: false,
+    dragging: false,
+    enemies: [], // { el, x, y, vx, vy }
+    playerX: 0,
+    playerY: 0,
+    areaWidth: gameArea.clientWidth,
+    areaHeight: gameArea.clientHeight,
+    spawnTimer: null,
+    animationFrame: null,
+    dragAreaRect: null,
+};
+
+/*
+    Keep the cached area size in sync without ever having
+    to query clientWidth/clientHeight during the game loop.
+    Whenever the area is resized, pull the logo and any live
+    enemies back inside the new bounds so nothing ends up
+    stranded off-screen.
+*/
+const areaResizeObserver = new ResizeObserver((entries) => {
+    const { width, height } = entries[0].contentRect;
+    state.areaWidth = width;
+    state.areaHeight = height;
+
+    if (state.running) {
+        keepPlayerInsideArea();
+        keepEnemiesInsideArea();
+    }
+});
+areaResizeObserver.observe(gameArea);
+
+const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
+
+/** Largest valid top-left coordinate for an element of the given size in the current area. */
+function maxPositionFor(elementSize, areaSize) {
+    return Math.max(0, areaSize - elementSize);
+}
+
+
+/* =========================
+   SCORE DISPLAY
+========================= */
+
+/** Refreshes the on-screen dot counter from current state. */
+function updateScoreDisplay() {
+    scoreEl.textContent = `XP Dots: ${state.enemies.length}`;
+}
+
+
+/* =========================
+   PLAYER POSITIONING
+========================= */
+
+/** Moves the player logo to an absolute top-left position (game mode only). */
+function setPlayerPosition(x, y) {
+    state.playerX = x;
+    state.playerY = y;
+    playerEl.style.transform = `translate(${x}px, ${y}px)`;
+}
+
+/** Switches the logo into game mode and centers it in the play area. */
+function enterGameMode() {
+    playerEl.classList.add("game-mode");
+
+    const centeredX = maxPositionFor(CONFIG.playerGameSize, state.areaWidth) / 2;
+    const centeredY = maxPositionFor(CONFIG.playerGameSize, state.areaHeight) / 2;
+
+    setPlayerPosition(centeredX, centeredY);
+}
+
+/** Restores the logo to its idle, CSS-centered appearance. */
+function exitGameMode() {
+    playerEl.classList.remove("game-mode");
+
+    /*
+        Clear the inline transform so the default idle CSS
+        (centered via left/top + translate) takes back over.
+    */
+    playerEl.style.removeProperty("transform");
+}
+
+/** True when the given viewport coordinates are over the player logo. */
+function isPointerOnPlayer(clientX, clientY) {
+    const rect = playerEl.getBoundingClientRect();
+
+    return (
+        clientX >= rect.left &&
+        clientX <= rect.right &&
+        clientY >= rect.top &&
+        clientY <= rect.bottom
+    );
+}
+
+/** Moves the player during a drag, clamped to stay inside the play area. */
+function movePlayerTo(clientX, clientY, areaRect) {
+    if (!state.running || !state.dragging) {
+        return;
+    }
+
+    const halfSize = CONFIG.playerGameSize / 2;
+
+    const x = clamp(
+        clientX - areaRect.left - halfSize,
+        0,
+        maxPositionFor(CONFIG.playerGameSize, areaRect.width)
+    );
+
+    const y = clamp(
+        clientY - areaRect.top - halfSize,
+        0,
+        maxPositionFor(CONFIG.playerGameSize, areaRect.height)
+    );
+
+    setPlayerPosition(x, y);
+}
+
+/** Clamps the player's current position back inside the play area, e.g. after a resize. */
+function keepPlayerInsideArea() {
+    const x = clamp(state.playerX, 0, maxPositionFor(CONFIG.playerGameSize, state.areaWidth));
+    const y = clamp(state.playerY, 0, maxPositionFor(CONFIG.playerGameSize, state.areaHeight));
+
+    setPlayerPosition(x, y);
+}
+
+
+/* =========================
+   ENEMIES
+========================= */
+
+/** Returns a random speed between the configured min/max, in a random direction. */
+function randomSignedSpeed() {
+    const direction = Math.random() > 0.5 ? 1 : -1;
+    const magnitude = CONFIG.enemyMinSpeed + Math.random() * (CONFIG.enemyMaxSpeed - CONFIG.enemyMinSpeed);
+
+    return direction * magnitude;
+}
+
+/*
+    The XP Dots tab box is the spawn point for every new dot.
+    Only called once per spawn (not in the hot loop), so a
+    direct layout read here is cheap.
+*/
+function getSpawnPoint() {
+    const areaRect = gameArea.getBoundingClientRect();
+    const scoreRect = scoreEl.getBoundingClientRect();
+
+    const centerX = scoreRect.left + scoreRect.width / 2 - areaRect.left;
+    const centerY = scoreRect.top + scoreRect.height / 2 - areaRect.top;
+
+    return {
+        x: clamp(centerX - CONFIG.enemySize / 2, 0, maxPositionFor(CONFIG.enemySize, state.areaWidth)),
+        y: clamp(centerY - CONFIG.enemySize / 2, 0, maxPositionFor(CONFIG.enemySize, state.areaHeight)),
+    };
+}
+
+/** Spawns a new enemy dot at the XP Dots tab box and registers it in state. */
+function createEnemy() {
+    const el = document.createElement("div");
+    el.className = "enemy";
+
+    const spawnPoint = getSpawnPoint();
+
+    const enemy = {
+        el,
+        x: spawnPoint.x,
+        y: spawnPoint.y,
+        vx: randomSignedSpeed(),
+        vy: randomSignedSpeed(),
+    };
+
+    el.style.transform = `translate(${enemy.x}px, ${enemy.y}px)`;
+
+    gameArea.appendChild(el);
+    state.enemies.push(enemy);
+
+    updateScoreDisplay();
+}
+
+/** Removes all enemy dots from the DOM and clears them from state. */
+function clearEnemies() {
+    for (const enemy of state.enemies) {
+        enemy.el.remove();
+    }
+
+    state.enemies = [];
+}
+
+/** Advances one enemy's position by its velocity and bounces it off the walls. */
+function updateEnemyPosition(enemy) {
+    enemy.x += enemy.vx;
+    enemy.y += enemy.vy;
+
+    const maxX = maxPositionFor(CONFIG.enemySize, state.areaWidth);
+    const maxY = maxPositionFor(CONFIG.enemySize, state.areaHeight);
+
+    if (enemy.x <= 0 || enemy.x >= maxX) {
+        enemy.x = clamp(enemy.x, 0, maxX);
+        enemy.vx *= -1;
+    }
+
+    if (enemy.y <= 0 || enemy.y >= maxY) {
+        enemy.y = clamp(enemy.y, 0, maxY);
+        enemy.vy *= -1;
+    }
+
+    enemy.el.style.transform = `translate(${enemy.x}px, ${enemy.y}px)`;
+}
+
+/** Clamps every live enemy back inside the play area, e.g. after a resize. */
+function keepEnemiesInsideArea() {
+    const maxX = maxPositionFor(CONFIG.enemySize, state.areaWidth);
+    const maxY = maxPositionFor(CONFIG.enemySize, state.areaHeight);
+
+    for (const enemy of state.enemies) {
+        enemy.x = clamp(enemy.x, 0, maxX);
+        enemy.y = clamp(enemy.y, 0, maxY);
+        enemy.el.style.transform = `translate(${enemy.x}px, ${enemy.y}px)`;
+    }
+}
+
+/** Schedules the next enemy spawn on a fixed cadence while the game is running. */
+function scheduleNextEnemy() {
+    state.spawnTimer = setTimeout(() => {
+        if (!state.running) {
+            return;
+        }
+
+        createEnemy();
+        scheduleNextEnemy();
+    }, CONFIG.enemySpawnIntervalMs);
+}
+
+
+/* =========================
+   COLLISION
+========================= */
+
+/*
+    Pure math against tracked coordinates. No DOM reads here,
+    so this stays cheap no matter how many enemies are alive.
+*/
+function isPlayerCollidingWithAnyEnemy() {
+    const playerCenterX = state.playerX + CONFIG.playerGameSize / 2;
+    const playerCenterY = state.playerY + CONFIG.playerGameSize / 2;
+    const collisionDistance = CONFIG.playerGameSize / 2 + CONFIG.enemySize / 2;
+
+    return state.enemies.some((enemy) => {
+        const enemyCenterX = enemy.x + CONFIG.enemySize / 2;
+        const enemyCenterY = enemy.y + CONFIG.enemySize / 2;
+
+        const dx = playerCenterX - enemyCenterX;
+        const dy = playerCenterY - enemyCenterY;
+
+        return Math.hypot(dx, dy) < collisionDistance;
+    });
+}
+
+
+/* =========================
+   GAME LIFECYCLE
+========================= */
+
+/** Resets state and starts a fresh run. */
+function startGame() {
+    cancelAnimationFrame(state.animationFrame);
+    clearTimeout(state.spawnTimer);
+    clearEnemies();
+
+    state.running = true;
+    scoreEl.style.display = "block";
+
+    enterGameMode();
+    createEnemy();
+    scheduleNextEnemy();
+
+    state.animationFrame = requestAnimationFrame(gameLoop);
+}
+
+/** Main per-frame update: advances enemies and checks for a loss. */
+function gameLoop() {
+    if (!state.running) {
+        return;
+    }
+
+    for (const enemy of state.enemies) {
+        updateEnemyPosition(enemy);
+    }
+
+    if (isPlayerCollidingWithAnyEnemy()) {
+        endGame();
+        return;
+    }
+
+    state.animationFrame = requestAnimationFrame(gameLoop);
+}
+
+/** Stops the run, keeps the final score visible, and resets the logo. */
+function endGame() {
+    state.running = false;
+    state.dragging = false;
+
+    cancelAnimationFrame(state.animationFrame);
+    clearTimeout(state.spawnTimer);
+
+    /*
+        Score reflects the enemy count at the moment of
+        collision; update the display before clearing them.
+    */
+    updateScoreDisplay();
+    clearEnemies();
+
+    scoreEl.style.display = "block";
+    exitGameMode();
+}
+
+
+/* =========================
+   INPUT (POINTER EVENTS
+   COVER MOUSE, TOUCH, PEN)
+========================= */
+
+gameArea.addEventListener("pointerdown", (event) => {
+    if (!isPointerOnPlayer(event.clientX, event.clientY)) {
+        return;
+    }
+
+    if (!state.running) {
+        startGame();
+    }
+
+    state.dragging = true;
+    state.dragAreaRect = gameArea.getBoundingClientRect();
+    gameArea.setPointerCapture(event.pointerId);
+
+    movePlayerTo(event.clientX, event.clientY, state.dragAreaRect);
+});
+
+gameArea.addEventListener("pointermove", (event) => {
+    if (!state.dragging) {
+        return;
+    }
+
+    movePlayerTo(event.clientX, event.clientY, state.dragAreaRect);
+});
+
+function stopDragging() {
+    state.dragging = false;
+}
+
+gameArea.addEventListener("pointerup", stopDragging);
+gameArea.addEventListener("pointercancel", stopDragging);
+
+</script>
+
+</body>
+</html>

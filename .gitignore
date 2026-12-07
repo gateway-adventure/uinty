@@ -62,7 +62,15 @@ crashlytics-build.properties
 # Bezi generated files
 /.bezi/
 
+# Unity AI Assistant relay binary (>100 MB, editor-only tool)
+/Packages/com.unity.ai.assistant/RelayApp~/
+
+
 # OS junk
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Unity crash-recovery scenes (contain old secrets)
+/Assets/_Recovery/
+/Assets/_Recovery.meta

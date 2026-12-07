@@ -1,0 +1,13 @@
+Assets/MobileDependencyResolver/Editor/1.2.185/supabase.IOSResolver.dll
+Assets/MobileDependencyResolver/Editor/1.2.185/supabase.IOSResolver.pdb
+Assets/MobileDependencyResolver/Editor/1.2.185/supabase.JarResolver.dll
+Assets/MobileDependencyResolver/Editor/1.2.185/supabase.JarResolver.pdb
+Assets/MobileDependencyResolver/Editor/1.2.185/supabase.PackageManagerResolver.dll
+Assets/MobileDependencyResolver/Editor/1.2.185/supabase.PackageManagerResolver.pdb
+Assets/MobileDependencyResolver/Editor/1.2.185/supabase.VersionHandlerImpl.dll
+Assets/MobileDependencyResolver/Editor/1.2.185/supabase.VersionHandlerImpl.pdb
+Assets/MobileDependencyResolver/Editor/CHANGELOG.md
+Assets/MobileDependencyResolver/Editor/supabase.VersionHandler.dll
+Assets/MobileDependencyResolver/Editor/supabase.VersionHandler.pdb
+Assets/MobileDependencyResolver/Editor/LICENSE
+Assets/MobileDependencyResolver/Editor/README.md

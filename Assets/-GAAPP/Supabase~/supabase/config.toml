@@ -1,0 +1,9 @@
+# Minimal Supabase CLI config for deploying GAAPP Edge Functions.
+project_id = "moqimxvxrtacectjpssa"
+
+[functions.delete-account]
+# The gateway rejects requests without a valid user JWT; the function re-validates it.
+verify_jwt = true
+
+[functions.stripe-billing]
+verify_jwt = true

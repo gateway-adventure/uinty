@@ -1,0 +1,35 @@
+{
+    "version": 1,
+    "name": "New Actions",
+    "maps": [
+        {
+            "name": "UI",
+            "id": "e39bef13-6887-46df-83ce-d314a805dee0",
+            "actions": [
+                {
+                    "name": "Click",
+                    "type": "Button",
+                    "id": "ce9b07ed-3222-4e63-b2c8-1bbff6ac1322",
+                    "expectedControlType": "",
+                    "processors": "",
+                    "interactions": "",
+                    "initialStateCheck": false
+                }
+            ],
+            "bindings": [
+                {
+                    "name": "",
+                    "id": "ec6d58d5-1ffd-48c6-bced-c9d427698c64",
+                    "path": "<Mouse>/leftButton",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "",
+                    "action": "Click",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                }
+            ]
+        }
+    ],
+    "controlSchemes": []
+}
