@@ -117,9 +117,6 @@ public class TasksTableData : IHasID
   [JsonProperty("Hidden")]
   public List<string> Hidden { get; set; }
 
-  [JsonProperty("AdventureIDs")]
-  public List<string> AdventureIDs { get; set; } 
-   
      [JsonProperty("Editers")]
   public List<string> Editers { get; set; }
 

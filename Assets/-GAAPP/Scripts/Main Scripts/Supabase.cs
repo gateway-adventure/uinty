@@ -279,10 +279,14 @@ public class Supabase : MonoBehaviour
         }
 
         // Bump LastUpdated so other devices (Adventures_Sync_Async) detect the change.
-        adventure.LastUpdated = local.StanderTimeStamp();
-        local.Adventures_Push();
+        // It is saved locally only after the server accepts the row, so a failed upload
+        // never makes this device's adventure look outdated (which would re-download over local edits).
+        long previousLastUpdated = adventure.LastUpdated;
+        long newLastUpdated = local.StanderTimeStamp();
+        adventure.LastUpdated = newLastUpdated;
+        Task<bool> adventureRowUpload = Rows_Upload(new List<AdventuresTableData> { adventure }, AdventuresTable);
 
-        var uploads = new List<Task> { Rows_Upload(new List<AdventuresTableData> { adventure }, AdventuresTable) };
+        var uploads = new List<Task> { adventureRowUpload };
 
         if (!string.IsNullOrWhiteSpace(adventure.ImageID))
             uploads.Add(Image_Upload_Async(adventure.ImageID));
@@ -295,6 +299,16 @@ public class Supabase : MonoBehaviour
         }
 
         await Task.WhenAll(uploads);
+
+        if (adventureRowUpload.Result)
+        {
+            local.Adventure_Push_LastUpdateded(ID, newLastUpdated);
+        }
+        else
+        {
+            adventure.LastUpdated = previousLastUpdated;
+            Debug.LogError($"❌ Supabase.Adventure_Snapshot_Upload_Async: adventure '{ID}' row was rejected; local LastUpdated kept unchanged.");
+        }
     }
 
     /// <summary>
@@ -885,27 +899,34 @@ public class Supabase : MonoBehaviour
         if (adventures.Count == 0)
             return;
 
+        // Saved locally only after the server accepts the rows, so a failed upload never
+        // makes this device's adventures look outdated (which would re-download over local edits).
         long stamp = local.StanderTimeStamp();
+        Dictionary<AdventuresTableData, long> previousStamps = adventures.ToDictionary(adventure => adventure, adventure => adventure.LastUpdated);
         foreach (var adventure in adventures)
             adventure.LastUpdated = stamp;
-        local.Adventures_Push();
 
-        await Rows_Upload(adventures, AdventuresTable);
+        if (await Rows_Upload(adventures, AdventuresTable))
+        {
+            foreach (var adventure in adventures)
+                local.Adventure_Push_LastUpdateded(adventure.ID, stamp);
+        }
+        else
+        {
+            foreach (var adventure in adventures)
+                adventure.LastUpdated = previousStamps[adventure];
+            Debug.LogError("❌ Supabase.Adventures_Mark_Updated_Async: adventure row(s) rejected; local LastUpdated kept unchanged.");
+        }
     }
 
-    /// <summary>Returns the active adventure ID plus every adventure the given tasks belong to (from the local database).</summary>
+    /// <summary>
+    /// Returns the adventures to mark as updated after a task upload.
+    /// Tasks no longer store their adventure IDs, so this is the active adventure (tasks are edited inside it).
+    /// </summary>
     private HashSet<string> GetAdventureIdsOfTasks(List<string> taskIds)
     {
         var adventureIds = new HashSet<string>();
         AddIfNotEmpty(adventureIds, local.activeAdventureID);
-
-        if (taskIds == null)
-            return adventureIds;
-
-        local.Tasks_Pull();
-        foreach (string taskID in taskIds.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct())
-            local.Task_Pull(taskID)?.AdventureIDs?.ForEach(id => AddIfNotEmpty(adventureIds, id));
-
         return adventureIds;
     }
 
@@ -2494,9 +2515,16 @@ public class Supabase : MonoBehaviour
             return false;
         }
 
-        Debug.Log($"📤 Supabase: {rows.Count} row(s) uploaded to '{table}'.");
+        var uploadedIds = items.Where(i => i != null).Select(i => i.ID).ToList();
+        string idList = string.Join(", ", uploadedIds.Take(MaxLoggedUploadIds));
+        if (uploadedIds.Count > MaxLoggedUploadIds)
+            idList += $", … (+{uploadedIds.Count - MaxLoggedUploadIds} more)";
+        Debug.Log($"📤 Supabase: {rows.Count} row(s) uploaded to '{table}': {idList}");
         return true;
     }
+
+    /// <summary>Maximum number of row IDs listed in a single upload log entry.</summary>
+    private const int MaxLoggedUploadIds = 20;
 
     /// <summary>
     /// Downloads every row of a table whose ID is in <paramref name="ids"/> (chunked, parallel).

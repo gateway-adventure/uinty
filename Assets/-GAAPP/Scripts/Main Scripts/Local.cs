@@ -1665,7 +1665,6 @@ public class Local : MonoBehaviour
     {
         Adventure_Push_Task(activeAdventureID, taskID.text);
         Adventure_Pull_Task(taskID.text);
-        Task_Push_AdventureID(taskID.text, activeAdventureID);
     }
 
     public void Adventure_Image_Push() => _ = Adventure_Image_Push_Async();
@@ -1853,7 +1852,6 @@ public class Local : MonoBehaviour
         var newTask = new TasksTableData
         {
             ID = taskID,
-            AdventureIDs = new List<string> { activeAdventureID },
             Owner = userManager.ID == "0" ? null : userManager.ID ,
             //  Created = StanderTimeStamp()
         };
@@ -1972,52 +1970,6 @@ public class Local : MonoBehaviour
     }
 
 
-    public void Task_Push_AdventureID(string taskID, string adventureID)
-    {
-        var targetTask = Task_Pull(taskID);
-        if (targetTask != null)
-        {
-            if (targetTask.AdventureIDs == null)
-                targetTask.AdventureIDs = new List<string>();
-            if (!targetTask.AdventureIDs.Contains(adventureID))
-            {
-                targetTask.AdventureIDs.Add(adventureID);
-                Debug.Log($"🟢 Added AdventureID '{adventureID}' to Task '{taskID}'.");
-            }
-            else
-            {
-                Debug.LogWarning($"⚠️ Task '{taskID}' already contains AdventureID '{adventureID}'.");
-            }
-        }
-        else
-        {
-            Debug.LogWarning($"⚠️ Task with ID '{taskID}' not found.");
-            return;
-        }
-        PushListToFile(filePathTasks, TasksJson);
-    }
-    public void Task_Delete_AdventureID(string taskID, string adventureID)
-    {
-        var targetTask = Task_Pull(taskID);
-        if (targetTask != null)
-        {
-            if (targetTask.AdventureIDs != null && targetTask.AdventureIDs.Contains(adventureID))
-            {
-                targetTask.AdventureIDs.Remove(adventureID);
-                Debug.Log($"🗑️ Removed AdventureID '{adventureID}' from Task '{taskID}'.");
-            }
-            else
-            {
-                Debug.LogWarning($"⚠️ AdventureID '{adventureID}' not found in Task '{taskID}'.");
-            }
-        }
-        else
-        {
-            Debug.LogWarning($"⚠️ Task with ID '{taskID}' not found.");
-            return;
-        }
-        PushListToFile(filePathTasks, TasksJson);
-    }
     public void Task_Push_Component(string taskID, string componentID, string componentName)
     {
         var task = Task_Pull(taskID);
