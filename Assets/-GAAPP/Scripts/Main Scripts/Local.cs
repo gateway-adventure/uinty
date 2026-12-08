@@ -1789,6 +1789,29 @@ public class Local : MonoBehaviour
 
     }
 
+   public void Adventure_Push_Start_Task()
+    {
+        Adventures_Pull();
+        var adventure = Adventure_Pull(activeAdventureID);
+      string taskId = activeTaskID;
+       
+        if (adventure != null)
+        {
+
+            
+            adventure.Task = activeTaskID;
+
+           
+        }
+        else
+        {
+            Debug.LogWarning($"⚠️ adventure with ID '{activeTaskID}' not found.");
+            return;
+        }
+        Adventures_Push();
+
+
+    }
 
     public void Adventures_Open_Active_URL()
     {

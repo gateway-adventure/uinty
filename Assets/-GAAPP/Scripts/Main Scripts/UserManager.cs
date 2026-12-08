@@ -567,7 +567,8 @@ public async Task UserImage_Confirm(Image i)
             return;
         }
 
-        await supabase.Image_Download_Async(profileImageID);
+        // Profile images are stored in the user's own folder: images/<ID>/<profileImageID>.png
+        await supabase.Image_Download_Async(profileImageID, new[] { ID });
 
         // The file on disk may have been replaced, so drop the cached sprite before re-applying.
         nativeGalleryManager.InvalidateCachedImage(profileImageID);

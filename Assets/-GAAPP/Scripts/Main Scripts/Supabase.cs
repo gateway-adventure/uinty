@@ -155,6 +155,9 @@ public class Supabase : MonoBehaviour
 
     private const int HttpNotModified = 304;
     private const int HttpNotFound = 404;
+    private const int HttpBadRequest = 400;
+    private const string StorageFolderSeparator = "/";
+    private const string StorageNotFoundStatusMarker = "\"statusCode\":\"404\"";
     private const int MaxIdsPerQuery = 50;
 #if UNITY_WEBGL && !UNITY_EDITOR
     private const int MaxConcurrentRequests = 6;
@@ -417,7 +420,7 @@ public class Supabase : MonoBehaviour
                 Adventure_Board_AddOrUpdate(adventure);
 
                 if (!string.IsNullOrWhiteSpace(adventure.ImageID) && requestedImageIds.Add(adventure.ImageID))
-                    imageDownloads.Add(Image_Download_Async(adventure.ImageID));
+                    imageDownloads.Add(Image_Download_Async(adventure.ImageID, ImageOwnerFolders(adventure.Owner, adventure.Editers)));
             }
 
             local.Adventures_Push();
@@ -1119,7 +1122,7 @@ public class Supabase : MonoBehaviour
             }
 
             // 2. Components, one batched query per component type.
-            var imageIdsToDownload = new HashSet<string>();
+            var imageFoldersToDownload = new Dictionary<string, HashSet<string>>();
             var componentResults = await Task.WhenAll(pendingComponents.Select(async entry =>
                 (Type: entry.Key, Rows: await Rows_Download(registry[entry.Key].Table, entry.Value))));
 
@@ -1134,11 +1137,11 @@ public class Supabase : MonoBehaviour
                     localComponentIds.Add(saved.ID);
 
                     if (saved is TC_ImageTableData image)
-                        AddIfNotEmpty(imageIdsToDownload, image.ImageID);
+                        AddImageDownload(imageFoldersToDownload, image.ImageID, image.Owner, image.Editers);
                     else if (saved is TC_DragNDropTableData dragNDrop)
                     {
-                        AddIfNotEmpty(imageIdsToDownload, dragNDrop.BoardImageID);
-                        dragNDrop.PinImageIDs?.ForEach(id => AddIfNotEmpty(imageIdsToDownload, id));
+                        AddImageDownload(imageFoldersToDownload, dragNDrop.BoardImageID, dragNDrop.Owner, dragNDrop.Editers);
+                        dragNDrop.PinImageIDs?.ForEach(id => AddImageDownload(imageFoldersToDownload, id, dragNDrop.Owner, dragNDrop.Editers));
                     }
                 }
             }
@@ -1158,7 +1161,7 @@ public class Supabase : MonoBehaviour
             local.TC_DragNDrop_Push();
 
             // 4. Component images.
-            await Task.WhenAll(imageIdsToDownload.Select(Image_Download_Async));
+            await Task.WhenAll(imageFoldersToDownload.Select(image => Image_Download_Async(image.Key, image.Value)));
 
             Debug.Log("✅ Supabase: task/component download complete.");
         }
@@ -1212,6 +1215,8 @@ public class Supabase : MonoBehaviour
     {
         public string UploadedHash;
         public string ETag;
+        /// <summary>Object path inside the bucket ("USER_ID/IMAGE_ID.png" or legacy "IMAGE_ID.png") last uploaded to or downloaded from.</summary>
+        public string StoragePath;
     }
 
     private Dictionary<string, ImageSyncEntry> imageSync;
@@ -1258,8 +1263,54 @@ public class Supabase : MonoBehaviour
     }
 
     /// <summary>
-    /// Uploads local.filePathImages/&lt;imageID&gt;.png to the Storage bucket (overwriting),
-    /// skipping the upload when the local bytes are unchanged since the last upload.
+    /// Bucket object path for an image: "USER_ID/IMAGE_ID.png", or the legacy root path "IMAGE_ID.png"
+    /// when <paramref name="userFolder"/> is empty.
+    /// </summary>
+    private static string ImageObjectPath(string userFolder, string imageID) =>
+        string.IsNullOrEmpty(userFolder)
+            ? imageID + ImageFileExtension
+            : userFolder + StorageFolderSeparator + imageID + ImageFileExtension;
+
+    /// <summary>Full Storage URL for a bucket object path; each path segment is escaped separately.</summary>
+    private string ImageObjectUrl(string storageBasePath, string objectPath) =>
+        supabaseUrl.TrimEnd('/') + storageBasePath + imagesBucket + StorageFolderSeparator +
+        string.Join(StorageFolderSeparator, objectPath.Split(StorageFolderSeparator[0]).Select(Uri.EscapeDataString));
+
+    /// <summary>Storage folders are numeric GAAPP Users.ID values (the bucket policies only allow those).</summary>
+    private static bool IsValidImageUserFolder(string userId) =>
+        !string.IsNullOrEmpty(userId) && userId.All(char.IsDigit);
+
+    /// <summary>The GAAPP user IDs whose folders may hold an image referenced by a row: its Owner, then its Editers.</summary>
+    private static IEnumerable<string> ImageOwnerFolders(string owner, IEnumerable<string> editers)
+    {
+        if (!string.IsNullOrWhiteSpace(owner))
+            yield return owner.Trim();
+        if (editers == null)
+            yield break;
+        foreach (string editer in editers)
+            if (!string.IsNullOrWhiteSpace(editer))
+                yield return editer.Trim();
+    }
+
+    /// <summary>Adds an image to a download map, collecting the folders it may be stored in.</summary>
+    private static void AddImageDownload(Dictionary<string, HashSet<string>> imageFolders, string imageID, string owner, IEnumerable<string> editers)
+    {
+        if (string.IsNullOrWhiteSpace(imageID))
+            return;
+        if (!imageFolders.TryGetValue(imageID, out var folders))
+            imageFolders[imageID] = folders = new HashSet<string>();
+        folders.UnionWith(ImageOwnerFolders(owner, editers));
+    }
+
+    /// <summary>Storage reports a missing object either as HTTP 404 or as HTTP 400 with statusCode "404" in the body.</summary>
+    private static bool IsStorageNotFound(SupabaseResponse response) =>
+        response.Code == HttpNotFound ||
+        (response.Code == HttpBadRequest && response.Text != null && response.Text.Contains(StorageNotFoundStatusMarker));
+
+    /// <summary>
+    /// Uploads local.filePathImages/&lt;imageID&gt;.png to "images/&lt;GAAPP user ID&gt;/&lt;imageID&gt;.png" (overwriting)
+    /// with the signed-in user's JWT, skipping the upload when the local bytes are unchanged since the last sync.
+    /// The bucket policies only allow writes into the signed-in user's own numeric folder.
     /// </summary>
     public async Task<bool> Image_Upload_Async(string imageID)
     {
@@ -1267,6 +1318,14 @@ public class Supabase : MonoBehaviour
             return false;
         if (!EnsureSignedInForCloudWrite(nameof(Image_Upload_Async)))
             return false;
+
+        string userFolder = Auth.LinkedGaappUserId?.Trim();
+        if (!IsValidImageUserFolder(userFolder))
+        {
+            Debug.LogError($"❌ Supabase.Image_Upload_Async: signed-in GAAPP user ID '{userFolder}' is not a valid numeric storage folder.");
+            notificationManager?.String(UploadFailedMessage);
+            return false;
+        }
 
         string filePath = LocalImagePath(imageID);
         if (!File.Exists(filePath))
@@ -1285,7 +1344,8 @@ public class Supabase : MonoBehaviour
             return true;
         }
 
-        string url = supabaseUrl.TrimEnd('/') + StorageObjectPath + imagesBucket + "/" + Uri.EscapeDataString(imageID + ImageFileExtension);
+        string objectPath = ImageObjectPath(userFolder, imageID);
+        string url = ImageObjectUrl(StorageObjectPath, objectPath);
         var headers = new Dictionary<string, string>
         {
             { "x-upsert", "true" },
@@ -1295,40 +1355,44 @@ public class Supabase : MonoBehaviour
         var response = await Send(UnityWebRequest.kHttpVerbPOST, url, pngBytes, ImageContentType, headers);
         if (!response.Success)
         {
-            Debug.LogError($"❌ Supabase: image upload failed '{imageID}': {response.Code} {response.Text}");
+            Debug.LogError($"❌ Supabase: image upload failed '{objectPath}': {response.Code} {response.Text}");
             notificationManager?.String($"Image upload failed: '{imageID}'");
             return false;
         }
 
         entry.UploadedHash = localHash;
         entry.ETag = null;
+        entry.StoragePath = objectPath;
         SaveImageSync();
 
-        Debug.Log($"✅ Supabase: image '{imageID}' uploaded.");
+        Debug.Log($"✅ Supabase: image uploaded to '{imagesBucket}/{objectPath}'.");
         return true;
     }
 
     /// <summary>
     /// Downloads &lt;imageID&gt;.png from the public Storage bucket into local.filePathImages.
+    /// Looks in the folders of <paramref name="ownerUserIds"/> (the referencing row's Owner/Editers) first,
+    /// then the last known path, the signed-in user's folder, and finally the legacy bucket root.
     /// Uses the stored ETag so an unchanged image is not downloaded again.
     /// </summary>
-    public async Task Image_Download_Async(string imageID)
+    public async Task Image_Download_Async(string imageID, IEnumerable<string> ownerUserIds = null)
     {
         if (string.IsNullOrWhiteSpace(imageID))
             return;
 
         string localPath = LocalImagePath(imageID);
         var entry = GetSyncEntry(imageID);
-        string url = supabaseUrl.TrimEnd('/') + StoragePublicObjectPath + imagesBucket + "/" + Uri.EscapeDataString(imageID + ImageFileExtension);
+        bool hasLocalFile = File.Exists(localPath);
+        // Entries saved before user folders existed have an ETag for the legacy root path.
+        string etagPath = entry.StoragePath ?? ImageObjectPath(null, imageID);
 
-        var headers = new Dictionary<string, string>();
-        if (File.Exists(localPath) && !string.IsNullOrEmpty(entry.ETag))
-            headers["If-None-Match"] = entry.ETag;
-
-        SupabaseResponse response = null;
-        for (int attempt = 1; attempt <= MaxImageDownloadAttempts; attempt++)
+        foreach (string objectPath in ImageDownloadCandidates(imageID, ownerUserIds, entry))
         {
-            response = await Send(UnityWebRequest.kHttpVerbGET, url, null, null, headers, SupabaseRequestAccess.Public);
+            var headers = new Dictionary<string, string>();
+            if (hasLocalFile && !string.IsNullOrEmpty(entry.ETag) && objectPath == etagPath)
+                headers["If-None-Match"] = entry.ETag;
+
+            SupabaseResponse response = await Image_Get_Async(ImageObjectUrl(StoragePublicObjectPath, objectPath), headers);
 
             if (response.Code == HttpNotModified)
             {
@@ -1337,28 +1401,75 @@ public class Supabase : MonoBehaviour
             }
 
             if (response.Success && response.Data != null && response.Data.Length > 0)
-                break;
-
-            // 404 means the image doesn't exist; retrying won't help.
-            if (response.Code == HttpNotFound || attempt == MaxImageDownloadAttempts)
             {
-                Debug.LogWarning($"⚠️ Supabase: image download failed '{imageID}' after {attempt} attempt(s): {response.Code} {response.Text}");
+                if (!Directory.Exists(local.filePathImages))
+                    Directory.CreateDirectory(local.filePathImages);
+
+                File.WriteAllBytes(localPath, response.Data);
+
+                entry.ETag = response.ETag;
+                entry.StoragePath = objectPath;
+                entry.UploadedHash = ImageSyncManifest.ComputeHash(response.Data);
+                SaveImageSync();
+
+                NativeGalleryManager.RaiseImageDownloaded(imageID);
                 return;
             }
 
-            await Awaitable.WaitForSecondsAsync(ImageDownloadRetryDelaySeconds * attempt);
+            // Not in this folder: try the next candidate. Any other failure stops here so an
+            // older copy in a fallback location is never shown instead of the real image.
+            if (!IsStorageNotFound(response))
+            {
+                Debug.LogWarning($"⚠️ Supabase: image download failed '{objectPath}' after {MaxImageDownloadAttempts} attempt(s): {response.Code} {response.Text}");
+                return;
+            }
         }
 
-        if (!Directory.Exists(local.filePathImages))
-            Directory.CreateDirectory(local.filePathImages);
+        Debug.LogWarning($"⚠️ Supabase: image '{imageID}' not found in Storage (checked owner/editor folders and the bucket root).");
+    }
 
-        File.WriteAllBytes(localPath, response.Data);
+    /// <summary>Ordered, distinct bucket object paths where an image may be stored.</summary>
+    private List<string> ImageDownloadCandidates(string imageID, IEnumerable<string> ownerUserIds, ImageSyncEntry entry)
+    {
+        var paths = new List<string>();
+        void AddPath(string path)
+        {
+            if (!string.IsNullOrEmpty(path) && !paths.Contains(path))
+                paths.Add(path);
+        }
 
-        entry.ETag = response.ETag;
-        entry.UploadedHash = ImageSyncManifest.ComputeHash(response.Data);
-        SaveImageSync();
+        if (ownerUserIds != null)
+            foreach (string userId in ownerUserIds)
+                if (IsValidImageUserFolder(userId?.Trim()))
+                    AddPath(ImageObjectPath(userId.Trim(), imageID));
 
-        NativeGalleryManager.RaiseImageDownloaded(imageID);
+        AddPath(entry.StoragePath);
+
+        string linkedUserId = Auth.LinkedGaappUserId?.Trim();
+        if (IsValidImageUserFolder(linkedUserId))
+            AddPath(ImageObjectPath(linkedUserId, imageID));
+
+        AddPath(ImageObjectPath(null, imageID));
+        return paths;
+    }
+
+    /// <summary>GETs a public Storage object, retrying transient failures (not 304 / not-found).</summary>
+    private async Task<SupabaseResponse> Image_Get_Async(string url, Dictionary<string, string> headers)
+    {
+        SupabaseResponse response = null;
+        for (int attempt = 1; attempt <= MaxImageDownloadAttempts; attempt++)
+        {
+            response = await Send(UnityWebRequest.kHttpVerbGET, url, null, null, headers, SupabaseRequestAccess.Public);
+
+            if (response.Code == HttpNotModified ||
+                (response.Success && response.Data != null && response.Data.Length > 0) ||
+                IsStorageNotFound(response))
+                return response;
+
+            if (attempt < MaxImageDownloadAttempts)
+                await Awaitable.WaitForSecondsAsync(ImageDownloadRetryDelaySeconds * attempt);
+        }
+        return response;
     }
 
     #endregion
