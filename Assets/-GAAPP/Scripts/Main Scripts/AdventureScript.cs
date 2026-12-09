@@ -41,7 +41,7 @@ public GameObjectPngExporter gameObjectPngExporter;
   //public TMP_InputField Header;
   public long lastUpdateded;
   public bool DownLoaded;
-  public GameObject downloadimage;
+   public GameObject downloadimage;
     public GameObject  Shadow;
 
    public GameObject info;
@@ -82,15 +82,15 @@ public void OpenAdventure()
     }
    
 
-    if (QURL == null || QURL == "")
-    {
+  //  if (QURL == null || QURL == "")
+   //{
       OpenAdventure0();
-    }
-    else
-    {
-       pageManager.OpenURL(QURL);
+    // }
+    // else
+    // {
+    //    pageManager.OpenURL(QURL);
        
-    }
+    // }
   
   }
 public async Task OpenAdventure0()

@@ -100,10 +100,14 @@ public class URLComponentScript : MonoBehaviour, InTaskComponent
         localDataBase.TC_URL_Push_Label(this);
     }
 
-    /// <summary>Opens the URL. Used by both the text view and the QR view.</summary>
+    /// <summary>
+    /// Opens the URL. Used by both the text view and the QR view.
+    /// Gateway Adventure links (https://gatewayadventure.app/?...) are routed in-app through the
+    /// DeepLinkManager, the same way scanned QR codes are; any other URL opens in a browser tab.
+    /// </summary>
     public void OpenURL()
     {
-        pageManager.OpenURL(URL_TMP.text);
+        pageManager.OpenURLOrDeepLink(URL_TMP.text);
     }
 
     public void Delete()

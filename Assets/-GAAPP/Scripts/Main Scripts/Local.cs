@@ -884,6 +884,8 @@ public class Local : MonoBehaviour
              
         }
 
+        adventureEditorPermission = userManager.EditorMode;
+
     
     
 
@@ -978,14 +980,14 @@ public class Local : MonoBehaviour
 
  public void Adventure_info(String adv ,String task )
     {
-        if (task==null)
+        if (string.IsNullOrWhiteSpace(task))
         {
             notificationManager.String("no info");
         }
         else
         {
             // deepLinkManager.testDeepLink ("adventure/task/open/"+task);
-          deepLinkManager.testDeepLink ("adventure/task/justdownlaodTask/"+adv+"/"+task);
+          deepLinkManager.testDeepLink ("adventure/task/justdownlaodTask/"+adv?.Trim()+"/"+task.Trim());
         }
       
     }
@@ -993,7 +995,7 @@ public class Local : MonoBehaviour
     {
        Adventures_Pull();
        var adventure = Adventure_Pull(activeAdventureID);
-       deepLinkManager.testDeepLink ("adventure/task/open/"+activeAdventureID+"/"+adventure.InfoTaskID);
+       deepLinkManager.testDeepLink ("adventure/task/open/"+activeAdventureID+"/"+adventure.InfoTaskID?.Trim());
     }
 
 
@@ -1459,7 +1461,7 @@ public class Local : MonoBehaviour
 
 
         Adventure_Remove_Snapshot(adventureID);
-        pageManager.changeAdvnetureBoradPage();
+        pageManager.ChangeAdventureBoardPage();
     }
 
     /// <summary>
@@ -1548,7 +1550,7 @@ public class Local : MonoBehaviour
         currentAdventureScript.downloadimage.SetActive(false);
 
 
-        //    pageManager.changeAdvnetureBoradPage();
+        //    pageManager.ChangeAdventureBoardPage();
         //    Adventures_Push();
         // Adventure_Delete_Snapshot(activeAdventureID);
     }
@@ -1775,7 +1777,7 @@ public class Local : MonoBehaviour
         {
 
             
-            adventure.InfoTaskID = activeTaskID;
+            adventure.InfoTaskID = activeTaskID?.Trim();
 
            
         }
@@ -2163,7 +2165,7 @@ public class Local : MonoBehaviour
         if (taskPath.Count <= 1)
         {
 
-            pageManager.changeAdvnetureBoradPage();
+            pageManager.ChangeAdventureBoardPage();
         }
         else
         {
@@ -2828,6 +2830,35 @@ private List<string> ReadToCompleteEditorRows()
     public const string LockComponentTypeName = "Lock";
     /// <summary>PlayerPrefs key that is set while the app is in edit mode.</summary>
     private const string EditingPrefKey = "editing";
+    /// <summary>User ID used for signed-out guests.</summary>
+    private const string GuestUserID = "0";
+
+    /// <summary>Editor permission granted by the active adventure (owner, editor or admin). Used only for tasks that have no Owner.</summary>
+    private bool adventureEditorPermission;
+
+    /// <summary>Returns true when the current user may edit the task: its owner, an admin (DevMode), or—for legacy tasks without an Owner—anyone allowed to edit the active adventure.</summary>
+    /// <param name="task">Task to check.</param>
+    public bool Task_Can_Edit(TasksTableData task)
+    {
+        if (task == null) return false;
+        if (userManager.DevMode) return true;
+        if (userManager.ID == GuestUserID) return false;
+        if (string.IsNullOrWhiteSpace(task.Owner)) return adventureEditorPermission;
+        return task.Owner == userManager.ID;
+    }
+
+    /// <summary>Enables editing on the Task Page only for users allowed to edit the task; otherwise forces edit mode off and hides the edit icons.</summary>
+    /// <param name="task">Task being opened.</param>
+    private void Task_Apply_Edit_Permission(TasksTableData task)
+    {
+        bool canEdit = Task_Can_Edit(task);
+        userManager.EditorMode = canEdit;
+        if (!canEdit)
+        {
+            PlayerPrefs.DeleteKey(EditingPrefKey);
+        }
+        pageManager.RefreshTaskPageIconMenu();
+    }
 
     /// <summary>Returns the Locks or Hidden condition list of a task (may be null).</summary>
     /// <param name="taskID">Task to read.</param>
@@ -3866,6 +3897,7 @@ private List<string> ReadToCompleteEditorRows()
             return;
         }
            activeTaskID = targetID;
+        Task_Apply_Edit_Permission(task);
         pageManager.taskHeader.text = task.Name;
        pageManager.taskIDHeader.text = targetID;               
         // print(task.ToComplete);

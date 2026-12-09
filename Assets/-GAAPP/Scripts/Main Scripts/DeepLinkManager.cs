@@ -31,7 +31,7 @@ public string[] slug;
         
         if (!string.IsNullOrEmpty(suffix) && !IsAuthCallbackQuery(suffix))
         {
-    slug = suffix.Split('/');
+            slug = SplitSlug(suffix);
             HandleDeepLink(slug[0]);
         }
         #endif
@@ -45,13 +45,17 @@ public string[] slug;
         AuthCallbackQueryKeys.Any(key => query.StartsWith(key, System.StringComparison.Ordinal) ||
                                          query.Contains("&" + key));
 
+  /// <summary>Routes an in-app deep link such as "adventure/task/open/ADV_ID/TASK_ID".</summary>
   public void testDeepLink(string suffix)
     {
-      
-    slug = suffix.Split('/');
-            HandleDeepLink(slug[0]);
-      
+      if (string.IsNullOrWhiteSpace(suffix)) return;
+      slug = SplitSlug(suffix);
+      HandleDeepLink(slug[0]);
     }
+
+    /// <summary>Splits a deep link into segments, trimming stray whitespace/newlines from every ID.</summary>
+    private static string[] SplitSlug(string suffix) =>
+        suffix.Trim().Split('/').Select(segment => segment.Trim()).ToArray();
 
     // Host used by all Gateway Adventure deep link URLs, e.g. https://gatewayadventure.app/?adventure/open/<ID>
     private const string AppHost = "gatewayadventure.app";
@@ -135,6 +139,27 @@ public string[] slug;
             
                 }
                 break;
+        case "adventureboard":
+                if (pageManager != null)
+                {
+                    pageManager.ChangeAdventureBoardPage();
+
+                }
+                break;
+                  case "home":
+                if (pageManager != null)
+                {
+                    pageManager.ChangeHomePage();
+
+                }
+                break;
+                  case "setting":
+                if (pageManager != null)
+                {
+                    pageManager.SettingPage();
+
+                }
+                break;
 
             
             default:
@@ -205,14 +230,12 @@ public string[] slug;
 case "justdownlaodTask":
    
    var adventure = local.Adventure_Pull(adventureID);
-     var task = local.Task_Pull(taskID);
-                if (task == null)
+                // Only download when the info task or one of its child tasks is missing locally.
+                if (!supabase.IsTaskTreeStoredLocally(taskID))
                 {
                     pageManager.AdventureDirectPopUp.SetActive(true);
-        await  supabase.TasksAndComponents_Download_Async(new List<string> { taskID }, true);
-      
+                    await supabase.TasksAndComponents_Download_Async(new List<string> { taskID });
                     pageManager.AdventureDirectPopUp.SetActive(false);
-        
                 }
                  print("good999999999999"+taskID);
   

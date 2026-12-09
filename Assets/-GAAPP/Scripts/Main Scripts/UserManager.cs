@@ -232,6 +232,28 @@ public void Apply_chagne_name (TMP_InputField newname)
 
   private const string GuestUserId = "0";
   private const string ActiveUserIdPrefKey = "ActiveUserID";
+  private const string AdminStatus = "Admin";
+  private const string EditingPrefKey = "editing";
+
+  /// <summary>
+  /// Sets DevMode and EditorMode from the loaded user's own status, resetting anything left over from the
+  /// previous account: only "Admin" users get DevMode, signed-in users get EditorMode, Guest gets neither.
+  /// Edit mode is also switched off when the account changed, so it never carries over to another account.
+  /// </summary>
+  private void ApplyUserRole(UsersTableData user, bool accountChanged)
+  {
+      bool isAdmin = user.Status == AdminStatus;
+      bool isGuest = user.ID == GuestUserId;
+
+      if (isAdmin)
+          DevModeOn();
+      else
+          DevModeOff();
+
+      EditorMode = isAdmin || !isGuest;
+      if (accountChanged)
+          PlayerPrefs.DeleteKey(EditingPrefKey);
+  }
 
   /// <summary>Loads the Guest profile and clears the active user's runtime state (incl. Google Drive tokens).</summary>
   public void ResetToGuest()
@@ -269,6 +291,7 @@ public void Apply_chagne_name (TMP_InputField newname)
 
         if (user != null)
         {
+             bool accountChanged = ID != user.ID;
              UpdateProfileID(user.ID);
             UpdateProfileName(user.Name);
              //ImageID = (user.ImageID);
@@ -277,27 +300,10 @@ public void Apply_chagne_name (TMP_InputField newname)
             // {
             //    // await supabase.ResolveOrCreateFolderPath("gaappDB");
             // }
-         if (!bypassMode) {
-            if (user.Status == "Admin")
+         if (!bypassMode)
             {
-              DevModeOn();
+                ApplyUserRole(user, accountChanged);
             }
-            else
-            {
-
-                        if (id == "0")
-                {
-                   DevModeOff();
-                    EditorMode= false;
-                     Users_Pull_Image();
-                }
-                else
-                {
-                   EditorMode= true;
-                }
-                   
-            }
-        }
             Users_Pull_Image();
 
             // Show this user's completed adventures on the board (cards may still show the previous user)

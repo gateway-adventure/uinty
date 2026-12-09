@@ -209,7 +209,7 @@ public class PageManager : MonoBehaviour
    }
 
 
-   public void changeAdvnetureBoradPage()
+   public void ChangeAdventureBoardPage()
    {
 
       ActivePageString = ("Adventure Board Page");
@@ -245,6 +245,13 @@ public class PageManager : MonoBehaviour
       ActivePageString = ("Task Page");
       updateActivePageToActivePageFab();
       TurnOffAllPagesButOne();
+      RefreshTaskPageIconMenu();
+
+   }
+
+   /// <summary>Rebuilds the Task Page icon menu from the current edit state and editor permission.</summary>
+   public void RefreshTaskPageIconMenu()
+   {
       if (PlayerPrefs.HasKey("editing"))
       {
          refreshIconMenu(false, false, 3, null, TaskPageEditIconList, TaskConponentsIconList);
@@ -253,7 +260,6 @@ public class PageManager : MonoBehaviour
       {
          refreshIconMenu(true, false, 0, TaskPageIconList, null, null);
       }
-
    }
 
    public void ChangeLegalityPage(string s)
@@ -398,10 +404,23 @@ private static extern void SafariOpenURL(string url);
    //     pageManager.OpenURL(s);
 
    //    }
+   /// <summary>
+   /// Button entry point for URL input fields (e.g. URL task components).
+   /// Gateway Adventure links (https://gatewayadventure.app/?...) run in-app through the
+   /// DeepLinkManager, like scanned QR codes; any other URL opens in a browser tab.
+   /// </summary>
    public void OpenURLInputField(TMP_InputField f)
    {
-      OpenURL(f.text);
+      if (f == null) return;
+      OpenURLOrDeepLink(f.text);
+   }
 
+   /// <summary>Routes Gateway Adventure links in-app; opens all other URLs in a browser tab.</summary>
+   public void OpenURLOrDeepLink(string url)
+   {
+      DeepLinkManager deepLinkManager = local != null ? local.deepLinkManager : null;
+      if (deepLinkManager != null && deepLinkManager.TryHandleScannedText(url)) return;
+      OpenURL(url);
    }
 
    #endregion

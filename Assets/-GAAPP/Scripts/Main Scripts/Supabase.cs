@@ -324,9 +324,10 @@ public class Supabase : MonoBehaviour
         if (adventure == null || string.IsNullOrWhiteSpace(adventure.InfoTaskID))
             return infoTaskIds;
 
+        string infoTaskId = adventure.InfoTaskID.Trim();
         local.Tasks_Pull();
-        infoTaskIds.Add(adventure.InfoTaskID);
-        infoTaskIds.AddRange(GetAllTasks(adventure.InfoTaskID));
+        infoTaskIds.Add(infoTaskId);
+        infoTaskIds.AddRange(GetAllTasks(infoTaskId));
         return infoTaskIds;
     }
 
@@ -353,7 +354,7 @@ public class Supabase : MonoBehaviour
         {
             // Sequential: the snapshot step also downloads info tasks, and both steps write the local task files.
             // The snapshot must come first so each adventure's root Task is known.
-            await Adventure_Download_Snapshots_Async(adventureIds);
+            await Adventure_Download_Snapshots_Async(adventureIds, includeInfoTask: true);
 
             var allTaskIds = new List<string>();
             var visitedTasks = new HashSet<string>();
@@ -402,6 +403,8 @@ public class Supabase : MonoBehaviour
 
             var imageDownloads = new List<Task>();
             var requestedImageIds = new HashSet<string>();
+            // Adventures that are new or changed on Supabase; only their info tasks are force-refreshed.
+            var changedAdventureIds = new HashSet<string>();
 
             foreach (string adventureId in distinctIds)
             {
@@ -411,10 +414,15 @@ public class Supabase : MonoBehaviour
                     continue;
                 }
 
+                // Clean IDs saved with stray whitespace/newlines so local lookups match.
+                adventure.InfoTaskID = adventure.InfoTaskID?.Trim();
+
                 // Keep the local-only download flag.
                 var existing = local.AdventuresJson.FirstOrDefault(a => a.ID == adventure.ID);
                 if (existing != null)
                     adventure.DownLoaded = existing.DownLoaded;
+                if (existing == null || existing.LastUpdated != adventure.LastUpdated)
+                    changedAdventureIds.Add(adventure.ID);
 
                 UpsertById(local.AdventuresJson, adventure);
                 Adventure_Board_AddOrUpdate(adventure);
@@ -427,14 +435,27 @@ public class Supabase : MonoBehaviour
 
             if (includeInfoTask)
             {
-                List<string> infoTaskIds = downloadedById.Values
-                    .Select(adventure => adventure.InfoTaskID)
-                    .Where(id => !string.IsNullOrWhiteSpace(id))
-                    .Distinct()
-                    .ToList();
+                // Changed adventures re-download their info task; unchanged ones only
+                // fetch it when it (or one of its child tasks) is not stored locally yet.
+                var infoTasksToRefresh = new List<string>();
+                var infoTasksToFetch = new List<string>();
 
-                if (infoTaskIds.Count > 0)
-                    imageDownloads.Add(TasksAndComponents_Download_Async(infoTaskIds, forceRefresh: true));
+                foreach (var adventure in downloadedById.Values)
+                {
+                    if (string.IsNullOrWhiteSpace(adventure.InfoTaskID))
+                        continue;
+
+                    if (changedAdventureIds.Contains(adventure.ID))
+                        infoTasksToRefresh.Add(adventure.InfoTaskID);
+                    else if (!IsTaskTreeStoredLocally(adventure.InfoTaskID))
+                        infoTasksToFetch.Add(adventure.InfoTaskID);
+                }
+
+                // Sequential: both calls write the same local task files.
+                if (infoTasksToRefresh.Count > 0)
+                    await TasksAndComponents_Download_Async(infoTasksToRefresh.Distinct().ToList(), forceRefresh: true);
+                if (infoTasksToFetch.Count > 0)
+                    await TasksAndComponents_Download_Async(infoTasksToFetch.Distinct().ToList());
             }
 
             await Task.WhenAll(imageDownloads);
@@ -590,7 +611,7 @@ public class Supabase : MonoBehaviour
                 List<string> downloadedIds = outdatedIds.Where(id => localById[id].DownLoaded == true).ToList();
 
                 // Sequential: the snapshot step also downloads info tasks, and both steps write the local task files.
-                await Adventure_Download_Snapshots_Async(outdatedIds);
+                await Adventure_Download_Snapshots_Async(outdatedIds, includeInfoTask: true);
                 List<string> downloadedRootTaskIds = downloadedIds.Select(local.Adventure_RootTaskID).Distinct().ToList();
                 await TasksAndComponents_Download_Async(downloadedRootTaskIds, forceRefresh: true);
             }
@@ -676,6 +697,23 @@ public class Supabase : MonoBehaviour
 
     /// <summary>Button wrapper: uploads one task with its components.</summary>
     public void Task_Upload(string ID) => _ = Task_Upload_Async(new List<string> { ID });
+
+    /// <summary>
+    /// True when the task and every nested child task are stored locally,
+    /// meaning the task can be opened without downloading anything.
+    /// </summary>
+    public bool IsTaskTreeStoredLocally(string taskID)
+    {
+        if (string.IsNullOrWhiteSpace(taskID))
+            return false;
+
+        string cleanTaskId = taskID.Trim();
+        local.Tasks_Pull();
+        if (local.Task_Pull(cleanTaskId) == null)
+            return false;
+
+        return GetAllTasks(cleanTaskId).All(childId => local.Task_Pull(childId) != null);
+    }
 
     /// <summary>Returns all nested child task IDs of a task (from the local database).</summary>
     public List<string> GetAllTasks(string taskID)
@@ -1047,6 +1085,7 @@ public class Supabase : MonoBehaviour
 
             List<string> frontier = taskIds
                 .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Select(id => id.Trim())
                 .Select(id => id.StartsWith(TaskReferencePrefix) ? id.Substring(TaskReferencePrefix.Length) : id)
                 .ToList();
 
